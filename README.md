@@ -5,6 +5,8 @@
 
 A lightweight system tray utility to automatically pause/unpause media playback in Escape from Tarkov (including SPT) and Escape from Tarkov: Arena.
 
+https://github.com/user-attachments/assets/22198e13-3e4c-48c2-b402-ad0852c6999e
+
 ## Features
 
 - **Smart Media Control (Windows SMTC)**: Works with Spotify, YouTube/browsers, Apple Music, and any player that supports Windows media controls.
