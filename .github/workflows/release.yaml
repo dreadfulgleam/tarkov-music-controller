@@ -36,10 +36,32 @@ jobs:
       - name: Build optimized release binary
         run: cargo build --release
 
+      - name: Compute SHA-256 and submit to VirusTotal
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        shell: pwsh
+        run: |
+          $exe = "target/release/tarkov-music-controller.exe"
+          $hash = (Get-FileHash -Path $exe -Algorithm SHA256).Hash.ToLower()
+          $vtUrl = "https://www.virustotal.com/gui/file/$hash"
+
+          curl.exe -sS -f --request POST `
+            --url "https://www.virustotal.com/api/v3/files" `
+            --header "x-apikey: $env:VT_API_KEY" `
+            --form "file=@$exe" | Out-Null
+
+          @"
+          ### Verification
+          - **SHA-256:** ``$hash``
+          - **VirusTotal:** $vtUrl
+          "@ | Set-Content -Path release-notes.md -Encoding utf8
+
       - name: Upload GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
+          body_path: release-notes.md
           generate_release_notes: true
           files: |
             target/release/tarkov-music-controller.exe
