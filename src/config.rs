@@ -154,31 +154,33 @@ impl AppConfig {
 
     pub fn watched_sources(&self) -> Vec<WatchedSource> {
         let mut sources = Vec::new();
+        let mut seen = Vec::new();
 
-        if !self.eft_logs_path.as_os_str().is_empty() {
+        let mut push_unique = |label: String, path: &PathBuf, kind: GameKind| {
+            if path.as_os_str().is_empty() {
+                return;
+            }
+            let normalized = normalize_path(path);
+            if seen.contains(&normalized) {
+                return;
+            }
+            seen.push(normalized);
             sources.push(WatchedSource {
-                label: "EFT".to_string(),
-                path: self.eft_logs_path.clone(),
-                kind: GameKind::Eft,
+                label,
+                path: path.clone(),
+                kind,
             });
-        }
+        };
 
-        if !self.arena_logs_path.as_os_str().is_empty() {
-            sources.push(WatchedSource {
-                label: "EFT: Arena".to_string(),
-                path: self.arena_logs_path.clone(),
-                kind: GameKind::Arena,
-            });
-        }
+        push_unique("EFT".to_string(), &self.eft_logs_path, GameKind::Eft);
+        push_unique(
+            "EFT: Arena".to_string(),
+            &self.arena_logs_path,
+            GameKind::Arena,
+        );
 
         for (index, path) in self.custom_logs_paths.iter().enumerate() {
-            if !path.as_os_str().is_empty() {
-                sources.push(WatchedSource {
-                    label: format!("Custom #{}", index + 1),
-                    path: path.clone(),
-                    kind: GameKind::Auto,
-                })
-            }
+            push_unique(format!("Custom #{}", index + 1), path, GameKind::Auto);
         }
 
         sources
@@ -212,9 +214,10 @@ impl AppConfig {
     }
 }
 
-fn normalize_path(path: &Path) -> String {
+pub(crate) fn normalize_path(path: &Path) -> String {
     path.to_string_lossy()
-        .trim_end_matches(['\\', '/'])
+        .replace('/', "\\")
+        .trim_end_matches('\\')
         .to_lowercase()
 }
 
@@ -263,12 +266,33 @@ mod tests {
             ..Default::default()
         };
         assert!(!cfg.add_custom_path(PathBuf::from(r"c:\games\escape from tarkov\logs\")));
+        assert!(!cfg.add_custom_path(PathBuf::from("C:/Games/Escape from Tarkov/Logs/")));
         assert!(cfg.add_custom_path(PathBuf::from(r"D:\SPT\Logs")));
         assert!(!cfg.add_custom_path(PathBuf::from(r"d:\spt\logs")));
+        assert!(!cfg.add_custom_path(PathBuf::from("D:/SPT/Logs")));
         assert_eq!(cfg.custom_logs_paths.len(), 1);
 
         assert!(cfg.remove_custom_path_at(0));
         assert!(cfg.custom_logs_paths.is_empty());
+    }
+
+    #[test]
+    fn watched_sources_deduplicates_paths_with_mixed_separators() {
+        let cfg = AppConfig {
+            eft_logs_path: PathBuf::from("C:/Games/Escape from Tarkov/Logs"),
+            arena_logs_path: PathBuf::new(),
+            custom_logs_paths: vec![
+                PathBuf::from(r"C:\Games\Escape from Tarkov\Logs\"),
+                PathBuf::from(r"D:\SPT\Logs"),
+                PathBuf::from("d:/spt/logs"),
+            ],
+            ..Default::default()
+        };
+
+        let sources = cfg.watched_sources();
+        assert_eq!(sources.len(), 2);
+        assert_eq!(sources[0].label, "EFT");
+        assert_eq!(sources[1].label, "Custom #2");
     }
 
     #[test]

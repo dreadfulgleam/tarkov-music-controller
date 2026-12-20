@@ -1,5 +1,8 @@
 use serde::Deserialize;
 use std::fmt;
+use std::time::Duration;
+use ureq::config::Config;
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -57,9 +60,21 @@ struct GitHubRelease {
     html_url: String,
 }
 
-pub fn releases_page_url(github_repo: &str) -> String {
+pub fn repo_page_url(github_repo: &str) -> String {
     let repo = github_repo.trim().trim_matches('/');
-    format!("https://github.com/{repo}/releases/latest")
+    format!("https://github.com/{repo}")
+}
+
+fn build_http_config() -> Config {
+    let tls_config = TlsConfig::builder()
+        .provider(TlsProvider::NativeTls)
+        .root_certs(RootCerts::PlatformVerifier)
+        .build();
+
+    ureq::Agent::config_builder()
+        .tls_config(tls_config)
+        .timeout_global(Some(Duration::from_secs(10)))
+        .build()
 }
 
 pub fn check_for_updates(github_repo: &str) -> UpdateCheckResult {
@@ -72,8 +87,10 @@ pub fn check_for_updates(github_repo: &str) -> UpdateCheckResult {
 
     let api_url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let user_agent = format!("tarkov-music-controller/{CURRENT_VERSION}");
+    let agent = ureq::Agent::new_with_config(build_http_config());
 
-    let response = match ureq::get(&api_url)
+    let response = match agent
+        .get(&api_url)
         .header("User-Agent", &user_agent)
         .header("Accept", "application/vnd.github+json")
         .call()
@@ -179,5 +196,20 @@ mod tests {
         );
 
         assert!(Version::parse("0.10.0") > Version::parse("0.2.0"));
+    }
+
+    #[test]
+    fn repo_page_url_points_to_main_repository_page() {
+        assert_eq!(
+            repo_page_url(" /dreadfulgleam/tarkov-music-controller/ "),
+            "https://github.com/dreadfulgleam/tarkov-music-controller"
+        );
+    }
+
+    #[test]
+    fn http_config_uses_native_tls_and_timeout() {
+        let cfg = build_http_config();
+        assert_eq!(cfg.tls_config().provider(), TlsProvider::NativeTls);
+        assert_eq!(cfg.timeouts().global, Some(Duration::from_secs(10)));
     }
 }

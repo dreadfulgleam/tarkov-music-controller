@@ -7,6 +7,7 @@ mod tray;
 mod updater;
 mod watcher;
 
+use std::path::Path;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -24,7 +25,7 @@ use crate::config::AppConfig;
 use crate::media::{SmartMediaController, WindowsMediaBackend};
 use crate::tray::{TrayAction, TrayController};
 use crate::updater::UpdateCheckResult;
-use crate::watcher::{WatcherEvent, spawn_log_watcher};
+use crate::watcher::{LogWatcherHandle, WatcherEvent, spawn_log_watcher};
 
 const WM_APP_WAKE: u32 = WM_APP + 1;
 
@@ -164,87 +165,18 @@ fn main() {
                 }
 
                 AppEvent::MenuClicked(menu_id) => {
-                    let Some(action) = tray_ctrl.resolve_action(&menu_id) else {
-                        continue;
-                    };
-
-                    match action {
-                        TrayAction::ToggleEnabled(enabled) => {
-                            config.enabled = enabled;
-                            media_ctrl.set_enabled(enabled);
-                            let _ = config.save(&config_path);
-                            refresh_tray_status(&tray_ctrl, enabled, in_raid_source.as_deref());
-                            println!("Auto pause/resume enabled = {enabled}");
-                        }
-                        TrayAction::ToggleAutoUpdate(auto_check) => {
-                            config.auto_check_updates = auto_check;
-                            let _ = config.save(&config_path);
-                            println!("Auto-check updates = {auto_check}");
-                        }
-                        TrayAction::AddCustomPath => {
-                            if let Some(folder) = tray::pick_custom_logs_folder()
-                                && config.add_custom_path(folder.clone())
-                            {
-                                let _ = config.save(&config_path);
-                                watcher_handle.update_sources(config.watched_sources());
-                                let status =
-                                    current_status_text(config.enabled, in_raid_source.as_deref());
-                                tray_ctrl.rebuild_menu(&config, &status);
-                                println!("Added custom logs folder: {}", folder.display());
-                            }
-                        }
-                        TrayAction::RemoveCustomPath(index) => {
-                            if config.remove_custom_path_at(index) {
-                                let _ = config.save(&config_path);
-                                watcher_handle.update_sources(config.watched_sources());
-                                let status =
-                                    current_status_text(config.enabled, in_raid_source.as_deref());
-                                tray_ctrl.rebuild_menu(&config, &status);
-                                println!("Removed custom logs folder at index {index}");
-                            }
-                        }
-                        TrayAction::OpenConfigFile => {
-                            let _ = config.save(&config_path);
-                            let _ = open::that(&config_path);
-                        }
-                        TrayAction::ReloadConfig => match AppConfig::load_or_create(&config_path) {
-                            Ok(reloaded) => {
-                                config = reloaded;
-                                media_ctrl.set_enabled(config.enabled);
-                                watcher_handle.update_sources(config.watched_sources());
-                                let status =
-                                    current_status_text(config.enabled, in_raid_source.as_deref());
-                                tray_ctrl.rebuild_menu(&config, &status);
-                                refresh_tray_status(
-                                    &tray_ctrl,
-                                    config.enabled,
-                                    in_raid_source.as_deref(),
-                                );
-                                println!("Reloaded configuration from {}", config_path.display());
-                            }
-                            Err(err) => eprintln!("Failed to reload config: {err}"),
-                        },
-                        TrayAction::CheckOrOpenUpdate => {
-                            if let Some(url) = tray_ctrl.pending_update_url() {
-                                let _ = updater::open_in_browser(url);
-                            } else {
-                                tray_ctrl.set_checking_updates();
-                                spawn_update_check(
-                                    config.github_repo.clone(),
-                                    true,
-                                    app_tx.clone(),
-                                    waker,
-                                );
-                            }
-                        }
-                        TrayAction::OpenGitHubRepo => {
-                            let url = updater::releases_page_url(&config.github_repo);
-                            let _ = updater::open_in_browser(&url);
-                        }
-                        TrayAction::Quit => {
-                            println!("Shutting down...");
-                            unsafe { PostQuitMessage(0) };
-                        }
+                    if let Some(action) = tray_ctrl.resolve_action(&menu_id) {
+                        handle_tray_action(
+                            action,
+                            &mut config,
+                            &config_path,
+                            &mut media_ctrl,
+                            &mut tray_ctrl,
+                            &watcher_handle,
+                            in_raid_source.as_deref(),
+                            &app_tx,
+                            waker,
+                        );
                     }
                 }
             }
@@ -252,6 +184,97 @@ fn main() {
     }
 
     watcher_handle.shutdown();
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_tray_action(
+    action: TrayAction,
+    config: &mut AppConfig,
+    config_path: &Path,
+    media_ctrl: &mut SmartMediaController<WindowsMediaBackend>,
+    tray_ctrl: &mut TrayController,
+    watcher_handle: &LogWatcherHandle,
+    in_raid_source: Option<&str>,
+    app_tx: &Sender<AppEvent>,
+    waker: UiWaker,
+) {
+    match action {
+        TrayAction::ToggleEnabled(enabled) => {
+            config.enabled = enabled;
+            media_ctrl.set_enabled(enabled);
+            let _ = config.save(config_path);
+            refresh_tray_status(tray_ctrl, enabled, in_raid_source);
+            println!("Auto pause/resume enabled = {enabled}");
+        }
+        TrayAction::ToggleAutoUpdate(auto_check) => {
+            config.auto_check_updates = auto_check;
+            let _ = config.save(config_path);
+            println!("Auto-check updates = {auto_check}");
+        }
+        TrayAction::AddCustomPath => {
+            if let Some(folder) = tray::pick_custom_logs_folder()
+                && config.add_custom_path(folder.clone())
+            {
+                let _ = config.save(config_path);
+                apply_config_sources(config, tray_ctrl, watcher_handle, in_raid_source);
+                println!("Added custom logs folder: {}", folder.display());
+            }
+        }
+        TrayAction::RemoveCustomPath(index) => {
+            if config.remove_custom_path_at(index) {
+                let _ = config.save(config_path);
+                apply_config_sources(config, tray_ctrl, watcher_handle, in_raid_source);
+                println!("Removed custom logs folder at index {index}");
+            }
+        }
+        TrayAction::OpenConfigFile => {
+            ensure_config_file_exists(config, config_path);
+            let _ = open::that(config_path);
+        }
+        TrayAction::ReloadConfig => match AppConfig::load_or_create(config_path) {
+            Ok(reloaded) => {
+                *config = reloaded;
+                media_ctrl.set_enabled(config.enabled);
+                apply_config_sources(config, tray_ctrl, watcher_handle, in_raid_source);
+                refresh_tray_status(tray_ctrl, config.enabled, in_raid_source);
+                println!("Reloaded configuration from {}", config_path.display());
+            }
+            Err(err) => eprintln!("Failed to reload config: {err}"),
+        },
+        TrayAction::CheckOrOpenUpdate => {
+            if let Some(url) = tray_ctrl.pending_update_url() {
+                let _ = updater::open_in_browser(url);
+            } else {
+                tray_ctrl.set_checking_updates();
+                spawn_update_check(config.github_repo.clone(), true, app_tx.clone(), waker);
+            }
+        }
+        TrayAction::OpenGitHubRepo => {
+            let url = updater::repo_page_url(&config.github_repo);
+            let _ = updater::open_in_browser(&url);
+        }
+        TrayAction::Quit => {
+            println!("Shutting down...");
+            unsafe { PostQuitMessage(0) };
+        }
+    }
+}
+
+fn apply_config_sources(
+    config: &AppConfig,
+    tray_ctrl: &mut TrayController,
+    watcher_handle: &LogWatcherHandle,
+    in_raid_source: Option<&str>,
+) {
+    watcher_handle.update_sources(config.watched_sources());
+    let status = current_status_text(config.enabled, in_raid_source);
+    tray_ctrl.rebuild_menu(config, &status);
+}
+
+fn ensure_config_file_exists(config: &AppConfig, config_path: &Path) {
+    if !config_path.exists() {
+        let _ = config.save(config_path);
+    }
 }
 
 fn handle_watcher_event(
@@ -311,4 +334,30 @@ fn spawn_update_check(github_repo: String, manual: bool, app_tx: Sender<AppEvent
             let _ = app_tx.send(AppEvent::UpdateChecked { result, manual });
             waker.wake();
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn ensure_config_file_exists_does_not_overwrite_existing_file() {
+        let dir = std::env::temp_dir().join("tarkov_music_controller_test_open_config");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+
+        let broken_user_toml = "enabled = tru\n";
+        fs::write(&path, broken_user_toml).unwrap();
+
+        ensure_config_file_exists(&AppConfig::default(), &path);
+        assert_eq!(fs::read_to_string(&path).unwrap(), broken_user_toml);
+
+        fs::remove_file(&path).unwrap();
+        ensure_config_file_exists(&AppConfig::default(), &path);
+        assert!(path.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

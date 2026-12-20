@@ -132,8 +132,12 @@ impl<B: MediaBackend> SmartMediaController<B> {
         }
 
         let paused = self.backend.pause_active_sessions()?;
-        let did_pause = !paused.is_empty(); // didy pause (those who know 💀)
-        self.paused_by_us = paused;
+        let did_pause = !paused.is_empty();
+        for id in paused {
+            if !self.paused_by_us.contains(&id) {
+                self.paused_by_us.push(id);
+            }
+        }
         Ok(did_pause)
     }
 
@@ -277,5 +281,18 @@ mod tests {
 
         assert_eq!(ctrl.on_raid_exited(), Ok(false));
         assert_eq!(ctrl.backend.sessions["Spotify.exe"], FakeStatus::Paused);
+    }
+
+    #[test]
+    fn duplicate_raid_entered_preserves_previously_paused_sessions() {
+        let backend = FakeMediaBackend::with_sessions(&[("Spotify.exe", FakeStatus::Playing)]);
+        let mut ctrl = SmartMediaController::new(backend, true);
+
+        assert_eq!(ctrl.on_raid_entered(), Ok(true));
+        assert_eq!(ctrl.on_raid_entered(), Ok(false));
+        assert_eq!(ctrl.backend.sessions["Spotify.exe"], FakeStatus::Paused);
+
+        assert_eq!(ctrl.on_raid_exited(), Ok(true));
+        assert_eq!(ctrl.backend.sessions["Spotify.exe"], FakeStatus::Playing);
     }
 }

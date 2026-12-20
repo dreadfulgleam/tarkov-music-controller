@@ -51,17 +51,35 @@ jobs:
             --header "x-apikey: $env:VT_API_KEY" `
             --form "file=@$exe" | Out-Null
 
-          @"
+          $tag = $env:GITHUB_REF_NAME
+          $changelog = ""
+          if (Test-Path "CHANGELOG.md") {
+            $content = Get-Content -Path "CHANGELOG.md" -Raw
+            $pattern = "(?ms)^##\s+\[?$([regex]::Escape($tag))\]?[^\r\n]*\r?\n(.*?)(?=^##\s+|\z)"
+            if ($content -match $pattern) {
+              $changelog = $Matches[1].Trim()
+            }
+          }
+
+          $verification = @"
           ### Verification
           - **SHA-256:** ``$hash``
           - **VirusTotal:** $vtUrl
-          "@ | Set-Content -Path release-notes.md -Encoding utf8
+          "@
+
+          $notes = if ($changelog) {
+            "$changelog`n`n$verification"
+          } else {
+            $verification
+          }
+
+          $notes | Set-Content -Path release-notes.md -Encoding utf8
 
       - name: Upload GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
           body_path: release-notes.md
-          generate_release_notes: true
+          generate_release_notes: false
           files: |
             target/release/tarkov-music-controller.exe

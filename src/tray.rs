@@ -23,44 +23,26 @@ pub enum TrayAction {
 
 pub struct TrayController {
     tray_icon: TrayIcon,
-    status_item: MenuItem,
-    enabled_item: CheckMenuItem,
-    auto_update_item: CheckMenuItem,
-    update_item: MenuItem,
-    add_path_id: MenuId,
-    remove_path_ids: Vec<(MenuId, usize)>,
-    open_config_id: MenuId,
-    reload_config_id: MenuId,
-    open_repo_id: MenuId,
-    quit_id: MenuId,
+    handles: MenuHandles,
     pending_update_url: Option<String>,
 }
 
 impl TrayController {
     pub fn new(config: &AppConfig, status_text: &str) -> Result<Self, String> {
-        let built = build_menu(config, status_text, None);
+        let (menu, handles) = build_menu(config, status_text, None);
         let icon = load_tray_icon()?;
         let tooltip = format!("Tarkov Music Controller v{CURRENT_VERSION} — {status_text}");
 
         let tray_icon = TrayIconBuilder::new()
             .with_tooltip(tooltip)
             .with_icon(icon)
-            .with_menu(Box::new(built.menu))
+            .with_menu(Box::new(menu))
             .build()
             .map_err(|err| format!("Failed to create system tray icon: {err}"))?;
 
         Ok(Self {
             tray_icon,
-            status_item: built.status_item,
-            enabled_item: built.enabled_item,
-            auto_update_item: built.auto_update_item,
-            update_item: built.update_item,
-            add_path_id: built.add_path_id,
-            remove_path_ids: built.remove_path_ids,
-            open_config_id: built.open_config_id,
-            reload_config_id: built.reload_config_id,
-            open_repo_id: built.open_repo_id,
-            quit_id: built.quit_id,
+            handles,
             pending_update_url: None,
         })
     }
@@ -69,24 +51,17 @@ impl TrayController {
         let update_label = self
             .pending_update_url
             .as_ref()
-            .map(|_| self.update_item.text());
-        let built = build_menu(config, status_text, update_label.as_deref());
+            .map(|_| self.handles.update_item.text());
+        let (menu, handles) = build_menu(config, status_text, update_label.as_deref());
 
-        self.tray_icon.set_menu(Some(Box::new(built.menu)));
-        self.status_item = built.status_item;
-        self.enabled_item = built.enabled_item;
-        self.auto_update_item = built.auto_update_item;
-        self.update_item = built.update_item;
-        self.add_path_id = built.add_path_id;
-        self.remove_path_ids = built.remove_path_ids;
-        self.open_config_id = built.open_config_id;
-        self.reload_config_id = built.reload_config_id;
-        self.open_repo_id = built.open_repo_id;
-        self.quit_id = built.quit_id;
+        self.tray_icon.set_menu(Some(Box::new(menu)));
+        self.handles = handles;
     }
 
     pub fn set_status(&self, status_text: &str) {
-        self.status_item.set_text(format!("Status: {status_text}"));
+        self.handles
+            .status_item
+            .set_text(format!("Status: {status_text}"));
         let tooltip = format!("Tarkov Music Controller v{CURRENT_VERSION} — {status_text}");
         let _ = self.tray_icon.set_tooltip(Some(tooltip));
     }
@@ -99,17 +74,20 @@ impl TrayController {
                 ..
             } => {
                 self.pending_update_url = Some(release_url.clone());
-                self.update_item
+                self.handles
+                    .update_item
                     .set_text(format!("Update Available (v{latest}) — Open GitHub"));
             }
             UpdateCheckResult::UpToDate { current } => {
                 self.pending_update_url = None;
-                self.update_item
+                self.handles
+                    .update_item
                     .set_text(format!("Check for Updates (v{current} — Up to Date)"));
             }
             UpdateCheckResult::Failed(_) => {
                 self.pending_update_url = None;
-                self.update_item
+                self.handles
+                    .update_item
                     .set_text("Check for Updates (Check Failed — Retry)");
             }
         }
@@ -120,37 +98,38 @@ impl TrayController {
     }
 
     pub fn set_checking_updates(&self) {
-        self.update_item.set_text("Checking for Updates...");
+        self.handles.update_item.set_text("Checking for Updates...");
     }
 
     pub fn resolve_action(&self, clicked_id: &MenuId) -> Option<TrayAction> {
-        if clicked_id == self.enabled_item.id() {
-            return Some(TrayAction::ToggleEnabled(self.enabled_item.is_checked()));
+        let h = &self.handles;
+        if clicked_id == h.enabled_item.id() {
+            return Some(TrayAction::ToggleEnabled(h.enabled_item.is_checked()));
         }
-        if clicked_id == self.auto_update_item.id() {
+        if clicked_id == h.auto_update_item.id() {
             return Some(TrayAction::ToggleAutoUpdate(
-                self.auto_update_item.is_checked(),
+                h.auto_update_item.is_checked(),
             ));
         }
-        if clicked_id == &self.add_path_id {
+        if clicked_id == &h.add_path_id {
             return Some(TrayAction::AddCustomPath);
         }
-        if let Some((_, index)) = self.remove_path_ids.iter().find(|(id, _)| id == clicked_id) {
+        if let Some((_, index)) = h.remove_path_ids.iter().find(|(id, _)| id == clicked_id) {
             return Some(TrayAction::RemoveCustomPath(*index));
         }
-        if clicked_id == &self.open_config_id {
+        if clicked_id == &h.open_config_id {
             return Some(TrayAction::OpenConfigFile);
         }
-        if clicked_id == &self.reload_config_id {
+        if clicked_id == &h.reload_config_id {
             return Some(TrayAction::ReloadConfig);
         }
-        if clicked_id == self.update_item.id() {
+        if clicked_id == h.update_item.id() {
             return Some(TrayAction::CheckOrOpenUpdate);
         }
-        if clicked_id == &self.open_repo_id {
+        if clicked_id == &h.open_repo_id {
             return Some(TrayAction::OpenGitHubRepo);
         }
-        if clicked_id == &self.quit_id {
+        if clicked_id == &h.quit_id {
             return Some(TrayAction::Quit);
         }
         None
@@ -163,8 +142,7 @@ pub fn pick_custom_logs_folder() -> Option<PathBuf> {
         .pick_folder()
 }
 
-struct BuiltMenu {
-    menu: Menu,
+struct MenuHandles {
     status_item: MenuItem,
     enabled_item: CheckMenuItem,
     auto_update_item: CheckMenuItem,
@@ -177,7 +155,11 @@ struct BuiltMenu {
     quit_id: MenuId,
 }
 
-fn build_menu(config: &AppConfig, status_text: &str, update_label: Option<&str>) -> BuiltMenu {
+fn build_menu(
+    config: &AppConfig,
+    status_text: &str,
+    update_label: Option<&str>,
+) -> (Menu, MenuHandles) {
     let menu = Menu::new();
 
     let status_item = MenuItem::new(format!("Status: {status_text}"), false, None);
@@ -246,19 +228,21 @@ fn build_menu(config: &AppConfig, status_text: &str, update_label: Option<&str>)
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&quit_item);
 
-    BuiltMenu {
+    (
         menu,
-        status_item,
-        enabled_item,
-        auto_update_item,
-        update_item,
-        add_path_id,
-        remove_path_ids,
-        open_config_id,
-        reload_config_id,
-        open_repo_id,
-        quit_id,
-    }
+        MenuHandles {
+            status_item,
+            enabled_item,
+            auto_update_item,
+            update_item,
+            add_path_id,
+            remove_path_ids,
+            open_config_id,
+            reload_config_id,
+            open_repo_id,
+            quit_id,
+        },
+    )
 }
 
 fn load_tray_icon() -> Result<Icon, String> {
