@@ -52,14 +52,18 @@ jobs:
           Copy-Item "README.md" "$stage/"
           Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
 
+          $exe = "$stage/tarkov-music-controller.exe"
           $zipHash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
-          $exeHash = (Get-FileHash -Path "$stage/tarkov-music-controller.exe" -Algorithm SHA256).Hash.ToLower()
+          $exeHash = (Get-FileHash -Path $exe -Algorithm SHA256).Hash.ToLower()
           $vtZipUrl = "https://www.virustotal.com/gui/file/$zipHash"
+          $vtExeUrl = "https://www.virustotal.com/gui/file/$exeHash"
 
-          curl.exe -sS -f --request POST `
-            --url "https://www.virustotal.com/api/v3/files" `
-            --header "x-apikey: $env:VT_API_KEY" `
-            --form "file=@$zip" | Out-Null
+          foreach ($artifact in @($zip, $exe)) {
+            curl.exe -sS -f --request POST `
+              --url "https://www.virustotal.com/api/v3/files" `
+              --header "x-apikey: $env:VT_API_KEY" `
+              --form "file=@$artifact" | Out-Null
+          }
 
           $changelog = ""
           if (Test-Path "CHANGELOG.md") {
@@ -75,6 +79,7 @@ jobs:
           - **Archive SHA-256:** ``$zipHash``
           - **Executable SHA-256:** ``$exeHash``
           - **VirusTotal (Archive):** $vtZipUrl
+          - **VirusTotal (.exe):** $vtExeUrl
           "@
 
           $notes = if ($changelog) { "$changelog`n`n$verification" } else { $verification }
