@@ -99,7 +99,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            auto_check_updates: true,
+            auto_check_updates: false,
             github_repo: DEFAULT_GITHUB_REPO.to_string(),
             eft_logs_path: detect_logs_path(EFT_UNINSTALL_KEYS).unwrap_or_default(),
             arena_logs_path: detect_logs_path(ARENA_UNINSTALL_KEYS).unwrap_or_default(),
@@ -116,6 +116,14 @@ impl AppConfig {
         base.join("tarkov-music-controller").join("config.toml")
     }
 
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let content = fs::read_to_string(path)
+            .map_err(|err| format!("Failed to read config file {}: {err}", path.display()))?;
+
+        toml::from_str(&content)
+            .map_err(|err| format!("Failed to parse config file {}: {err}", path.display()))
+    }
+
     pub fn load_or_create(path: &Path) -> Result<Self, String> {
         if !path.exists() {
             let config = Self::default();
@@ -123,11 +131,7 @@ impl AppConfig {
             return Ok(config);
         }
 
-        let content = fs::read_to_string(path)
-            .map_err(|err| format!("Failed to read config file {}: {err}", path.display()))?;
-
-        toml::from_str(&content)
-            .map_err(|err| format!("Failed to parse config file {}: {err}", path.display()))
+        Self::load(path)
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
@@ -252,7 +256,7 @@ mod tests {
         let defaults = AppConfig::default();
 
         assert!(!cfg.enabled);
-        assert!(cfg.auto_check_updates);
+        assert!(!cfg.auto_check_updates);
         assert_eq!(cfg.eft_logs_path, defaults.eft_logs_path);
         assert_eq!(cfg.arena_logs_path, defaults.arena_logs_path);
         assert!(cfg.custom_logs_paths.is_empty());

@@ -78,13 +78,7 @@ fn main() {
     let _com = ComGuard::init();
 
     let config_path = AppConfig::default_config_path();
-    let mut config = match AppConfig::load_or_create(&config_path) {
-        Ok(cfg) => cfg,
-        Err(err) => {
-            eprintln!("Config error ({err}); falling back to defaults.");
-            AppConfig::default()
-        }
-    };
+    let mut config = init_config(&config_path, tray::prompt_first_run_update_check);
 
     println!(
         "Tarkov Music Controller v{} starting. Config: {}",
@@ -271,6 +265,30 @@ fn apply_config_sources(
     tray_ctrl.rebuild_menu(config, &status);
 }
 
+fn init_config<F>(config_path: &Path, prompt_auto_update: F) -> AppConfig
+where
+    F: FnOnce() -> bool,
+{
+    if config_path.exists() {
+        return match AppConfig::load(config_path) {
+            Ok(cfg) => cfg,
+            Err(err) => {
+                eprintln!("Config error ({err}); falling back to defaults.");
+                AppConfig::default()
+            }
+        };
+    }
+
+    let config = AppConfig {
+        auto_check_updates: prompt_auto_update(),
+        ..AppConfig::default()
+    };
+    if let Err(err) = config.save(config_path) {
+        eprintln!("Config error ({err}); continuing with in-memory settings.");
+    }
+    config
+}
+
 fn ensure_config_file_exists(config: &AppConfig, config_path: &Path) {
     if !config_path.exists() {
         let _ = config.save(config_path);
@@ -357,6 +375,57 @@ mod tests {
         fs::remove_file(&path).unwrap();
         ensure_config_file_exists(&AppConfig::default(), &path);
         assert!(path.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn init_config_prompts_only_on_first_run_and_persists_choice() {
+        for choice in [true, false] {
+            let dir = std::env::temp_dir()
+                .join(format!("tarkov_music_controller_test_first_run_{choice}"));
+            let _ = fs::remove_dir_all(&dir);
+            let path = dir.join("config.toml");
+
+            let mut prompt_calls = 0;
+            let first = init_config(&path, || {
+                prompt_calls += 1;
+                choice
+            });
+            assert_eq!(prompt_calls, 1);
+            assert_eq!(first.auto_check_updates, choice);
+            assert!(path.exists());
+
+            let second = init_config(&path, || {
+                prompt_calls += 1;
+                !choice
+            });
+            assert_eq!(prompt_calls, 1);
+            assert_eq!(second.auto_check_updates, choice);
+
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn init_config_does_not_prompt_or_overwrite_on_invalid_existing_config() {
+        let dir = std::env::temp_dir().join("tarkov_music_controller_test_invalid_config");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+
+        let broken_toml = "enabled = tru\n";
+        fs::write(&path, broken_toml).unwrap();
+
+        let mut prompt_calls = 0;
+        let cfg = init_config(&path, || {
+            prompt_calls += 1;
+            true
+        });
+
+        assert_eq!(prompt_calls, 0);
+        assert!(!cfg.auto_check_updates);
+        assert_eq!(fs::read_to_string(&path).unwrap(), broken_toml);
 
         let _ = fs::remove_dir_all(&dir);
     }

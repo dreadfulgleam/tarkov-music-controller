@@ -36,22 +36,31 @@ jobs:
       - name: Build optimized release binary
         run: cargo build --release
 
-      - name: Compute SHA-256 and submit to VirusTotal
+      - name: Package ZIP (for sp-mod.com), compute SHA-256, and submit to VirusTotal
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           VT_API_KEY: ${{ secrets.VT_API_KEY }}
         shell: pwsh
         run: |
-          $exe = "target/release/tarkov-music-controller.exe"
-          $hash = (Get-FileHash -Path $exe -Algorithm SHA256).Hash.ToLower()
-          $vtUrl = "https://www.virustotal.com/gui/file/$hash"
+          $tag = $env:GITHUB_REF_NAME
+          $stage = "dist/tarkov-music-controller"
+          $zip = "tarkov-music-controller-$tag.zip"
+
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target/release/tarkov-music-controller.exe" "$stage/"
+          Copy-Item "LICENSE" "$stage/"
+          Copy-Item "README.md" "$stage/"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+
+          $zipHash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
+          $exeHash = (Get-FileHash -Path "$stage/tarkov-music-controller.exe" -Algorithm SHA256).Hash.ToLower()
+          $vtZipUrl = "https://www.virustotal.com/gui/file/$zipHash"
 
           curl.exe -sS -f --request POST `
             --url "https://www.virustotal.com/api/v3/files" `
             --header "x-apikey: $env:VT_API_KEY" `
-            --form "file=@$exe" | Out-Null
+            --form "file=@$zip" | Out-Null
 
-          $tag = $env:GITHUB_REF_NAME
           $changelog = ""
           if (Test-Path "CHANGELOG.md") {
             $content = Get-Content -Path "CHANGELOG.md" -Raw
@@ -63,16 +72,12 @@ jobs:
 
           $verification = @"
           ### Verification
-          - **SHA-256:** ``$hash``
-          - **VirusTotal:** $vtUrl
+          - **Archive SHA-256:** ``$zipHash``
+          - **Executable SHA-256:** ``$exeHash``
+          - **VirusTotal (Archive):** $vtZipUrl
           "@
 
-          $notes = if ($changelog) {
-            "$changelog`n`n$verification"
-          } else {
-            $verification
-          }
-
+          $notes = if ($changelog) { "$changelog`n`n$verification" } else { $verification }
           $notes | Set-Content -Path release-notes.md -Encoding utf8
 
       - name: Upload GitHub Release
@@ -82,4 +87,5 @@ jobs:
           body_path: release-notes.md
           generate_release_notes: false
           files: |
+            tarkov-music-controller-${{ github.ref_name }}.zip
             target/release/tarkov-music-controller.exe

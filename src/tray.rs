@@ -142,6 +142,21 @@ pub fn pick_custom_logs_folder() -> Option<PathBuf> {
         .pick_folder()
 }
 
+pub fn prompt_first_run_update_check() -> bool {
+    let result = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Info)
+        .set_title("Tarkov Music Controller")
+        .set_description(
+            "Would you like Tarkov Music Controller to automatically check for updates on startup?\n\n\
+             When enabled, it queries GitHub Releases for newer versions. No personal or game data is sent.\n\
+             You can change this anytime from the system tray menu.",
+        )
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .show();
+
+    result == rfd::MessageDialogResult::Yes
+}
+
 struct MenuHandles {
     status_item: MenuItem,
     enabled_item: CheckMenuItem,

@@ -24,6 +24,11 @@ https://github.com/user-attachments/assets/22198e13-3e4c-48c2-b402-ad0852c6999e
 2. Run `tarkov-music-controller.exe`. A tray icon will appear in your Windows notification area.
 3. *(Optional)* To launch automatically with Windows, press `Win + R`, run `shell:startup`, and place a shortcut to `tarkov-music-controller.exe` in the folder that opens.
 
+### SPT Setup
+1. Download and extract `tarkov-music-controller-<version>.zip` to any folder (it does not need to be inside your SPT directory).
+2. Run `tarkov-music-controller.exe`. A tray icon will appear in your Windows notification area.
+3. Right-click the tray icon -> **Watched Paths** -> **Add Custom Logs Folder (SPT / Custom)...** and select your `<SPT>\Logs` folder.
+
 ## Usage
 
 Right-click the system tray icon to access the menu:
@@ -60,6 +65,20 @@ custom_logs_paths = [
 ```
 
 After editing the file manually, click Watched Paths -> Reload Config in the tray menu to apply changes.
+
+## Network Activity & Privacy
+
+- **Destination:** `https://api.github.com/repos/dreadfulgleam/tarkov-music-controller/releases/latest`
+- **Purpose:** Optional update check to see if a newer GitHub release is available.
+- **Data transmitted:** Only a standard HTTPS GET request with header `User-Agent: tarkov-music-controller/<version>`. No telemetry, analytics, personal data, or game data is collected or sent.
+- **Opt-in / Opt-out:** On first run, a message box asks whether to enable automatic update checks on startup (`auto_check_updates` defaults to `false` if declined). You can toggle **Auto-Check Updates on Startup** anytime in the tray menu or edit `auto_check_updates` in `%APPDATA%\tarkov-music-controller\config.toml`.
+
+## Uninstallation
+
+1. Right-click the tray icon and click **Quit**.
+2. If you added a startup shortcut, press `Win + R`, run `shell:startup`, and delete the shortcut.
+3. Delete `tarkov-music-controller.exe` (or the folder you extracted the archive into)
+4. Delete the config folder at `%APPDATA%\tarkov-music-controller\`.
 
 ## Building from Source
 

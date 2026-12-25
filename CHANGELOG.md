@@ -2,6 +2,18 @@
 
 All notable changes to Tarkov Music Controller are documented in this file.
 
+## [v0.1.2] - 2026-12-26
+
+### Added
+
+- **First-run update check prompt:** Shows a one-time Yes/No message box on first launch (before `config.toml` is created) asking whether to enable automatic update checks on startup. Your choice is saved to `config.toml` and can be changed anytime from the system tray menu.
+- **Release ZIP archive:** GitHub Releases now include `tarkov-music-controller-v0.1.2.zip` (bundling the executable, `LICENSE`, and `README.md`) alongside the standalone executable, with SHA-256 verification for both and VirusTotal scanning for the archive.
+- **Documentation:** Added **SPT Setup**, **Network Activity & Privacy**, and **Uninstallation** sections to `README.md`.
+
+### Changed
+
+- **Update checks are now opt-in by default:** `auto_check_updates` defaults to `false` so no network requests are made without explicit user consent.
+
 ## [v0.1.1] - 2026-12-21
 
 > **Note for v0.1.0 users:** Because this release fixes a bug in the update checker itself, `v0.1.0` will not show an update prompt. Please download `v0.1.1` manually once; future updates will notify you automatically.
